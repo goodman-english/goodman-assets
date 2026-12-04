@@ -7,6 +7,12 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flashcards – voice</title>
 <style id="ct-main-css">
+/* cards.v12 (4 Dec 2026, Sándor): Hands-free ROUND 1 (Learn it) = LISTEN ONLY. The phone reads the expression, gives a short silent pause,
+   then reads the meaning and the example; the student just listens and may follow the words with their mouth. The microphone is OFF
+   on the front of the card in round 1 – it opens only for "Did you know it?" (yes / no), which sorts the deck: known cards go to the
+   done pile, the rest come back until all are known. ROUND 2 (Say it) is where the student speaks: the front still listens for the
+   expression, as before. Each round opens with a spoken instruction (round 1: "Just listen, and follow the words with your mouth";
+   round 2: "Now let's practise. Now say the words."), and the on-screen help changes with the round. Nothing else changed.
 /* cards.v11 (8 Nov 2026, voice page): after Sándor's first voice test – (1) the front-side answer is no longer echoed back ("I heard: tomato company"
    looked like a judgement); (2) Say it accepts near misses by sound ("tomato company" ≈ "to meet a company"); (3) after the answer the phone asks
    "Did you know it?" after every card – answered naturally: yes / I know it / I know … or no / no, I didn't / again (as the tap buttons).
@@ -349,7 +355,7 @@ button:focus-visible{outline:3px solid var(--hd);outline-offset:2px}
     <div class="hf" id="hf" hidden>
       <div class="hfrow"><span class="hfmic" id="hfMic" aria-hidden="true">🎤</span><div class="hftxt"><div class="hfbig" id="hfBig"></div><div class="hfsmall" id="hfSmall"></div></div><button class="next" id="hfGo" type="button">▶ Start</button></div>
       <div class="hfheard" id="hfHeard" hidden></div>
-      <div class="hfhelp" id="hfHelp">After each answer: <b>“yes”</b> or <b>“no”</b> (also “I know it” / “again”) · any time: “show me” · “say it again” · “stop”<br>Tip: if “no” isn’t heard, say <b>“no, I didn’t”</b> or <b>“again”</b>.</div>
+      <div class="hfhelp" id="hfHelp"></div>
       <div class="hfvoice" id="hfVoice" hidden><a class="next" id="hfVoiceGo" href="#" target="_blank" rel="noopener">🎤 Answer by voice</a><span>opens these cards on a page that can use your microphone</span></div>
       <div class="hfhelp" id="hfNoMic" hidden>Voice answers don’t work in this browser (best: Chrome on Android, Safari on iPhone) or the microphone is blocked. I still read every card aloud – tap Again or I know it.</div>
     </div>
@@ -1078,6 +1084,10 @@ function hfListen(ms){
 
 /* what the phone reads for each side of a card */
 function hfFront(c){
+  if (state.round === 'learn'){   // v12: round 1 = listen only, no question that invites an answer
+    if (c.type === 'vocab') return reversed() ? { t: c.meaning + '.', l: 'en-GB' } : { t: c.say + '.', l: 'en-GB' };
+    if (c.type === 'bram') return reversed() ? { t: 'In American English: ' + c.american.say + '.', l: 'en-US' } : { t: 'In British English: ' + c.british.say + '.', l: 'en-GB' };
+  }
   if (c.type === 'vocab') return reversed() ? { t: c.meaning + '. … Say the expression.', l: 'en-GB' } : { t: c.say + '. … What does it mean?', l: 'en-GB' };
   if (c.type === 'bram') return reversed() ? { t: 'In American English: ' + c.american.say + '. … And in British English?', l: 'en-US' }
                                            : { t: 'In British English: ' + c.british.say + '. … And in American English?', l: 'en-GB' };
@@ -1100,10 +1110,13 @@ function hfPanel(){
   $('hfGo').textContent = HF.on ? '❚❚ Pause' : (HF.started ? '▶ Continue' : '▶ Start');
   $('hfGo').classList.toggle('alt', HF.on);
   $('hfHelp').hidden = !(HF.mic && !HF.micBlocked);
+  $('hfHelp').innerHTML = state.round === 'learn'
+    ? '<b>Round 1 – just listen.</b> Follow the words with your mouth if you like; I don’t listen to that. After each card I ask: did you know it? Say <b>“yes”</b> or <b>“no”</b> (also “I know it” / “again”) · any time: “say it again” · “stop”<br>Tip: if “no” isn’t heard, say <b>“no, I didn’t”</b> or <b>“again”</b>.'
+    : '<b>Round 2 – now say the words.</b> I read the meaning; you say the expression out loud (or “show me”). Then: <b>“yes”</b> or <b>“no”</b> (also “I know it” / “again”) · any time: “say it again” · “stop”<br>Tip: if “no” isn’t heard, say <b>“no, I didn’t”</b> or <b>“again”</b>.';
   $('hfNoMic').hidden = HF_FRAMED || (HF.mic && !HF.micBlocked);
   $('hfVoice').hidden = !HF_FRAMED;
   if (!HF.on && free){ hfMicUi(false); hfHeard(null);
-    hfStatus(HF.started ? 'Paused' : 'Hands-free mode', HF.mic && !HF.micBlocked ? 'Press Start, then put the phone down. I read each card aloud – you answer out loud.' : HF_FRAMED ? 'Press Start: I read each card aloud and you tap. To answer out loud instead, use the voice page.' : 'Press Start. I read each card aloud – you tap Again or I know it.'); }
+    hfStatus(HF.started ? 'Paused' : 'Hands-free mode', HF.mic && !HF.micBlocked ? (state.round === 'learn' ? 'Press Start, then put the phone down. Round 1: just listen and follow the words with your mouth – then tell me yes or no.' : 'Press Start, then put the phone down. Round 2: I read the meaning – you say the expression out loud.') : HF_FRAMED ? 'Press Start: I read each card aloud and you tap. To answer out loud instead, use the voice page.' : 'Press Start. I read each card aloud – you tap Again or I know it.'); }
 }
 function hfWake(on){
   try {
@@ -1121,18 +1134,32 @@ function hfPause(msg){ HF.on = false; HF.tok++; hfHush(); try { if (HF.rec) HF.r
 /* the student tapped something while Hands-free was running: follow the new card */
 function hfKick(){ if (!HF.on) return; HF.tok++; hfHush(); try { if (HF.rec) HF.rec.abort(); } catch(e){} const t = HF.tok; setTimeout(() => { if (HF.on && t === HF.tok) hfRun(t); }, 350); }
 
+const HF_INTRO = {   // v12 (Sándor): what the phone says when a round starts
+  learn: 'Round one: learn it. Just listen, and follow the words with your mouth. After each card, tell me: did you know it? Yes, or no.',
+  say:   'Round two: say it. Now let’s practise. Now say the words. I read the meaning, and you say the expression.'
+};
 async function hfRun(tok){
   const alive = () => HF.on && tok === HF.tok;
+  HF.intro = HF.intro || {};
+  if (!HF.intro[state.round] && state.cur && !state.flipped){
+    HF.intro[state.round] = true;
+    hfStatus(state.round === 'learn' ? '👂 Round 1 · Learn it' : '🗣 Round 2 · Say it', state.round === 'learn' ? 'Just listen and follow the words with your mouth.' : 'Now let’s practise – say the words.');
+    await hfSay(HF_INTRO[state.round]); if (!alive()) return;
+  }
   while (alive()){
     const c = state.cur;
-    if (!c){ hfStatus('Round finished', ''); await hfSay(state.round === 'learn' ? 'Well done! You have finished this round.' : 'Excellent! You can say all of them.'); if (alive()) hfPause('Round finished.'); return; }
+    if (!c){ hfStatus('Round finished', ''); await hfSay(state.round === 'learn' ? 'Well done! You have finished round one. Next: round two, where you say the words.' : 'Excellent! You can say all of them.'); if (alive()) hfPause('Round finished.'); return; }
     hfHeard(null);
     /* 1. front */
     if (!state.flipped){
       const f = hfFront(c);
-      hfStatus('🔊 Listen…', ''); await hfSay(f.t, f.l); if (!alive()) return;
-      let heard = null, tries = 0;
-      while (alive()){
+      hfStatus('🔊 Listen…', state.round === 'learn' ? 'Follow the words with your mouth.' : ''); await hfSay(f.t, f.l); if (!alive()) return;
+      let heard = { silence: true }, tries = 0;
+      if (state.round === 'learn'){   // v12: round 1 – no microphone here, just a moment to think
+        hfStatus('🤔 Think…', 'No need to answer – the meaning comes now.');
+        await new Promise(r => setTimeout(r, 2500)); if (!alive()) return;
+      }
+      while (alive() && state.round === 'say'){
         hfStatus(HF.mic && !HF.micBlocked ? '🎤 Think – answer out loud' : 'Think…', HF.mic && !HF.micBlocked ? (reversed() ? 'Say the expression, or say “show me”.' : 'Say the meaning, or say “show me”.') : '');
         if (HF.mic && !HF.micBlocked){ GSFX('tick'); heard = await hfListen(7000); } else { await new Promise(r => setTimeout(r, 4000)); heard = { silence: true }; }
         if (!alive()) return;
