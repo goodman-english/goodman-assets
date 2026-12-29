@@ -7,7 +7,13 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Flashcards – voice</title>
 <style id="ct-main-css">
-/* cards.v13 (4 Dec 2026, Sándor's phone test): ROUND 1 (Learn it) = REPEAT AFTER ME, in Hands-free and Hands-on.
+/* cards.v14 (29 Dec 2026, Sándor): (1) no "Repeat after me" before every card: ONE short instruction at the start explains both rounds
+   (Hands-free: spoken; Hands-on: a line on the page until the student taps OK). (2) HUNGARIAN on/off button, only when the deck has Hungarian
+   (hu). Default by level: HU_DEFAULT below; the setup file's "hungarian": true always means on. On: round 1 reads the English meaning, then the
+   Hungarian; round 2 asks with the Hungarian ONLY (the definition is on the back). Off: English only, as on a course without Hungarian.
+   Hungarian is read by Google's Hungarian voice, never by an English one. (3) round 2 no longer says "Say the expression" on every card.
+   (4) from PR 80's cards.v13: Tier 2-3 words are marked "optional"; a lesson with Tier 1 and 3 only works.
+/* cards.v13 (draft, never live; 4 Dec 2026, Sándor's phone test): ROUND 1 (Learn it) = REPEAT AFTER ME, in Hands-free and Hands-on.
    Hands-free: the phone says "Repeat after me", says the expression and waits while the student says it (the wait grows with the
    length of what was said: 1 s + 1.4 × its spoken length, 2.5–9 s). The card turns: the meaning is read (LEARN_READ_MEANING), then the
    example sentence, and the student repeats ONLY the example (same kind of wait). Then "Did you know it?" (yes / no) as before.
@@ -234,6 +240,8 @@ button:focus-visible{outline:3px solid var(--hd);outline-offset:2px}
 .gsay svg{width:1.15em;height:1.15em;fill:currentColor;display:block}
 .face .gahost{align-self:stretch;text-align:left}.face .ga{padding:46px 12px 8px}.face .gstage{font-size:clamp(19px,3.4vw,25px)}
 .face .from{font-family:var(--hfont);font-weight:700;font-size:clamp(20px,3.6vw,28px)}
+.how{display:flex;gap:12px;align-items:center;justify-content:space-between;background:var(--tint);border-radius:12px;padding:10px 14px;font-size:15px;color:var(--ink2)}
+.how b{color:var(--ink)}.how .tool{flex:none;background:var(--acc);color:#fff;padding:9px 16px}
 .modes{display:grid;grid-template-columns:1fr 1fr;gap:10px}
 .mode{cursor:pointer;background:var(--card);border:2px solid var(--rule);border-radius:999px;padding:8px 14px;font-family:var(--hfont);font-weight:800;font-size:16px;display:flex;align-items:center;justify-content:center;gap:8px;flex-wrap:wrap;min-width:0}
 .mode span{font-family:var(--bfont);font-weight:500;font-size:12.5px;color:var(--muted)}
@@ -358,6 +366,8 @@ button:focus-visible{outline:3px solid var(--hd);outline-offset:2px}
     <button class="mode" id="mo-free" type="button" aria-pressed="false">🎧 Hands-free <span>listen &amp; answer out loud</span></button>
   </div>
 
+  <div class="how" id="how" hidden><span id="howTxt"></span><button class="tool" id="howOk" type="button">OK</button></div>
+
   <div class="bar">
     <div class="find">
       <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M10 2a8 8 0 0 1 6.32 12.9l5.39 5.4-1.42 1.4-5.39-5.38A8 8 0 1 1 10 2zm0 2a6 6 0 1 0 0 12 6 6 0 0 0 0-12z"/></svg>
@@ -365,6 +375,7 @@ button:focus-visible{outline:3px solid var(--hd);outline-offset:2px}
       <div class="hits" id="hits" hidden></div>
     </div>
     <div class="chips" id="chips"></div>
+    <button class="tool" id="huBtn" type="button" aria-pressed="false" hidden title="Show and read the Hungarian equivalents">Hungarian</button>
   </div>
 
   <div class="study">
@@ -591,12 +602,12 @@ function spoken(s){
 }
 function splitWord(text){ const m = String(text || '').match(/^(.*?)\s*\((.*)\)\s*$/); const main = m ? m[1] : String(text || ''), note = m ? m[2] : ''; return { main, note, say: spoken(main) }; }
 function buildDeck(){
-  const cards = [], showHu = N.hungarian === true; let n = 0;
+  const cards = []; let n = 0;
   (SN.topics || []).forEach(t => ['vocabulary','collocations','phrasal_verbs'].forEach(k => (t[k] || []).forEach(it => {
     n++;
     const c = { id: 'v' + n, type: 'vocab', topic: t.topic || '', expr: it.expression, say: (it.pron && it.pron.say) || it.say || spoken(it.expression), meaning: it.meaning || '', example: it.example || '',
                 tier: [1, 2, 3].includes(it.tier) ? it.tier : 1, recurring: !!it.recurring };
-    if (showHu && it.hu) c.hu = it.hu;
+    if (it.hu) c.hu = it.hu;
     cards.push(c);
   })));
   (SN.language_focus || []).forEach((lf, i) => {
@@ -610,6 +621,15 @@ function buildDeck(){
 const CARDS = buildDeck();
 const DECK_ID = (N.id || 'deck') + '@' + (D.course || '');
 const store = { k: 'ctcards:' + DECK_ID + ':', get(n, d){ try { const v = localStorage.getItem(this.k + n); return v == null ? d : JSON.parse(v); } catch(e){ return d; } }, set(n, v){ try { localStorage.setItem(this.k + n, JSON.stringify(v)); } catch(e){} } };
+
+/* ---------- v14: Hungarian on/off ---------- */
+const HU_DEFAULT = { A1: true, A2: true, B1: true, B2: false, C1: false, C2: false };   // ← change the default here; a band (A2/1, B1/B2) counts by its lower level
+const HAS_HU = CARDS.some(c => c.hu), HU_KEY = 'ctcards:hu@' + (D.course || '');        // the student's own choice is kept for the whole course
+const huPref = (() => { let a = null; try { a = JSON.parse(localStorage.getItem(HU_KEY)); } catch(e){} const b = D.huPref || null; return a && b ? (b.t > a.t ? b : a) : a || b; })();   // D.huPref: the choice made on the normal page, carried to the voice page
+const HU = { on: huPref ? !!huPref.v : N.hungarian === true || HU_DEFAULT[(String(N.level || '').match(/[ABC][12]/) || [''])[0]] === true, pref: huPref };
+const huOf = c => HAS_HU && HU.on && c.hu ? c.hu : '';
+function setHu(v){ HU.on = v; HU.pref = { v, t: Date.now() }; try { localStorage.setItem(HU_KEY, JSON.stringify(HU.pref)); } catch(e){} hfKick(); huUi(); if (state.cur){ const fl = state.flipped; render(); if (fl) showBackButtons(); } hfPrepVoice(); }
+function huUi(){ const b = $('huBtn'); b.hidden = !HAS_HU; b.textContent = 'Hungarian: ' + (HU.on ? 'on' : 'off'); b.setAttribute('aria-pressed', String(HU.on)); howTo(); }
 
 /* ---------- banner ---------- */
 (function banner(){
@@ -634,6 +654,7 @@ let voices = [];
 function loadVoices(){ try { voices = speechSynthesis.getVoices() || []; } catch(e){ voices = []; } }
 try { loadVoices(); speechSynthesis.onvoiceschanged = loadVoices; } catch(e){}
 function pickVoice(lang){
+  if (/^hu/i.test(lang)) return voices.find(v => /^hu/i.test(v.lang || '')) || null;   // v14: Hungarian is never read by an English voice
   const L = lang.toLowerCase(), want = L === 'en-us' ? 'google us english' : 'google uk english';
   return voices.find(v => v.name.toLowerCase().startsWith(want)) || voices.find(v => v.lang && v.lang.toLowerCase().replace('_','-') === L) || voices.find(v => v.lang && v.lang.toLowerCase().startsWith('en')) || null;
 }
@@ -654,6 +675,8 @@ function browserVoice(text, lang, btn){
 const SAY_FIX = [[/\bsg\b/gi,'something'],[/\bsy\b/gi,'somebody'],[/\bsth\b/gi,'something'],[/\bsb\b/gi,'somebody'],
                  [/\bmonetis/gi,'monetiz'],[/\bpique(s|d)?\b/gi,(m,s)=> s==='d' ? 'peaked' : s ? 'peeks' : 'peek']];
 const fixSay = t => SAY_FIX.reduce((s,[re,to]) => s.replace(re,to), String(t || ''));
+/* v14: Hungarian for the voice: dictionary short forms said in full, brackets and slashes as pauses */
+const huSay = t => String(t || '').replace(/\bvki/gi,'valaki').replace(/\bvmi/gi,'valami').replace(/\bvh(ol|ov|og)/gi,'valah$1').replace(/\s*[\/;]\s*/g,', ').replace(/\s*\(/g,', ').replace(/\)/g,'').trim();
 function speak(text, lang, btn){
   text = fixSay(text);
   try { speechSynthesis.cancel(); } catch(e){}
@@ -750,15 +773,15 @@ function countryPanel(side, c, faceEl){
 function face(side, faceEl){
   faceEl.classList.remove('postcard');
   const c = state.cur, rev = c.type === 'vocab' && reversed(), f = el('div','body');
-  const tag = el('span','tag', side === 'front' ? (c.topic || '') + (c.type === 'vocab' && MAXTIER > 1 ? (c.tier === 1 ? ' · \u2605 key word' : ' · Tier ' + c.tier) : '') : 'Answer');
+  const tag = el('span','tag', side === 'front' ? (c.topic || '') + (c.type === 'vocab' && MAXTIER > 1 ? (c.tier === 1 ? ' · \u2605 key word' : ' · optional') : '') : 'Answer');
   if (c.type === 'vocab' && c.recurring && side === 'front') tag.textContent += ' · keep an eye on this';
   if (c.type === 'vocab'){
     if (side === 'front'){
       if (!rev){ const r = el('div','say-row'); r.append(el('div','big', c.expr), spk(c.say,'en-GB')); f.append(r, state.round === 'learn' ? el('div','rpt','🔁 Listen and repeat it') : el('div','hint','What does it mean?')); }
-      else { const m = el('div','meaning', c.meaning); if (c.hu) m.append(el('span','hu', c.hu)); f.append(el('div','hint','Say the expression'), m); }
+      else f.append(el('div','hint','Say the expression'), el('div','meaning', huOf(c) || c.meaning));   // v14: Hungarian on = only the Hungarian
     } else {
-      if (!rev){ const r = el('div','say-row'); r.append(el('div','small', c.expr), spk(c.say,'en-GB')); const m = el('div','meaning', c.meaning); if (c.hu) m.append(el('span','hu', c.hu)); f.append(r, m); if (c.example){ f.append(exampleRow(c.example)); if (state.round === 'learn') f.append(el('div','rpt','🔁 Repeat the example')); } }
-      else { const r = el('div','say-row'); r.append(el('div','big', c.expr), spk(c.say,'en-GB')); f.append(r); if (c.example) f.append(exampleRow(c.example)); }
+      if (!rev){ const r = el('div','say-row'); r.append(el('div','small', c.expr), spk(c.say,'en-GB')); const m = el('div','meaning', c.meaning); if (huOf(c)) m.append(el('span','hu', huOf(c))); f.append(r, m); if (c.example){ f.append(exampleRow(c.example)); if (state.round === 'learn') f.append(el('div','rpt','🔁 Repeat the example')); } }
+      else { const r = el('div','say-row'); r.append(el('div','big', c.expr), spk(c.say,'en-GB')); f.append(r); if (huOf(c)) f.append(el('div','meaning', c.meaning)); if (c.example) f.append(exampleRow(c.example)); }
     }
   } else if (c.type === 'focus' && c.anim.length){   /* v8: one grammar point per card – front: the sentence before; back: the animation (plays when the card turns) */
     if (side === 'front'){ f.append(el('div','big', c.point), el('div','from', c.anim[0].from), el('div','hint','How does this sentence change? Think, then turn the card.')); }
@@ -791,6 +814,11 @@ function face(side, faceEl){
   }
   return wrap;
 }
+
+/* v14: the one instruction, Hands-on version (Hands-free says it aloud) */
+function howTo(){ let seen = false; try { seen = localStorage.getItem('ctcards:how14') === '1'; } catch(e){}
+  $('how').hidden = seen || state.mode === 'free';
+  $('howTxt').innerHTML = '<b>Round 1:</b> listen, and repeat the expression and its example sentence. <b>Round 2:</b> the cards are flipped. You see ' + (HAS_HU && HU.on ? 'the Hungarian' : 'the meaning') + ', and you say the expression.'; }
 
 /* ---------- slideshow timer ---------- */
 setInterval(() => {
@@ -863,10 +891,11 @@ function renderDone(n){
   if (state.section === 'focus' || state.section === 'bram'){
     d.append(el('p','', secName(state.section) + ': all ' + n + ' cards done.'), doneBtn('Practise again', resetRound));
   } else if (state.tier < MAXTIER && (state.section === 'all' || state.section === 'vocab')){
-    const nt = state.tier + 1, more = tierCount(nt);
+    let nt = state.tier + 1; while (nt < MAXTIER && !tierCount(nt)) nt++;   /* a short lesson can have Tier 1 and 3 only */
+    const more = tierCount(nt);
     d.append(el('h2','', state.tier === 1 ? 'Well done – you know the key words!' : 'Well done!'),
-      el('p','', 'You know all ' + n + ' cards' + (state.tier === 1 ? ' of the most important words of this lesson.' : ' so far.')),
-      doneBtn('Next: ' + more + ' more word' + (more === 1 ? '' : 's') + ' (Tier ' + nt + ') \u2192', () => { state.tier = nt; store.set('tier', nt); renderChips(); start(); }),
+      el('p','', 'You know all ' + n + ' cards' + (state.tier === 1 ? ' of the most important words of this lesson. The rest is optional.' : ' so far.')),
+      doneBtn('Next: ' + more + ' optional word' + (more === 1 ? '' : 's') + ' \u2192', () => { state.tier = nt; store.set('tier', nt); renderChips(); start(); }),
       el('p','why', state.round === 'learn' ? 'Or move on to Say it with the words you know now:' : 'Or practise these again later.'));
     if (state.round === 'learn') d.append(doneBtn('Say it \u21c4', () => setRound('say'), true));
   } else if (state.round === 'learn'){
@@ -877,6 +906,7 @@ function renderDone(n){
   }
 }
 var GA_CARD = null;
+function showBackButtons(){ $('flipBtn').hidden = true; $('againBtn').hidden = $('knowBtn').hidden = $('askKnow').hidden = false; }
 function flip(){ if (!state.cur) return; state.flipped = !state.flipped; const gp = GA_CARD; if (state.flipped && gp) setTimeout(() => { if (state.flipped && GA_CARD === gp) gp.play(); }, 450); else gaHush(); $('card').classList.toggle('flipped', state.flipped); $('flipBtn').hidden = state.flipped; $('againBtn').hidden = !state.flipped; $('knowBtn').hidden = !state.flipped; $('askKnow').hidden = !state.flipped; keepButtonsInView(); hoAuto(); }
 /* v5: fit the card to the window on computers (phones keep their tall card and scroll as usual) */
 function fitCard(){
@@ -904,13 +934,13 @@ function answerAs(ok, m){
   try { speechSynthesis.cancel(); } catch(e){}
   next();
 }
-function setMode(m){ if (m === state.mode) return; if (m !== 'free') hfPause(); state.mode = m; store.set('mode', m); if (state.section === 'focus' && m === 'free') state.section = 'all'; renderChips(); start(true); }
+function setMode(m){ if (m === state.mode) return; if (m !== 'free') hfPause(); state.mode = m; store.set('mode', m); if (state.section === 'focus' && m === 'free') state.section = 'all'; renderChips(); howTo(); start(true); }
 function setRound(r, keepSection){ hfKick(); state.round = r; if (!keepSection || (r === 'say' && state.section !== 'vocab')) state.section = 'all'; state.swap = false; $('swap').setAttribute('aria-pressed','false'); renderChips(); start(true); }
 function resetRound(){ hfKick(); CARDS.filter(inSection).forEach(c => known[state.round].delete(c.id)); store.set('known-' + state.round, [...known[state.round]]); start(); }
 
 /* ---------- Find a card ---------- */
 const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
-function cardText(c){ return c.type === 'vocab' ? [c.expr, c.meaning, c.example, c.hu] : c.type === 'focus' ? [c.point, c.explanation].concat(c.examples) : [c.british.main, c.american.main, c.note]; }
+function cardText(c){ return c.type === 'vocab' ? [c.expr, c.meaning, c.example, huOf(c)] : c.type === 'focus' ? [c.point, c.explanation].concat(c.examples) : [c.british.main, c.american.main, c.note]; }
 function cardLabel(c){ return c.type === 'vocab' ? c.expr : c.type === 'focus' ? c.point : c.british.main + ' / ' + c.american.main; }
 function findCards(q){
   q = norm(q).trim(); if (!q) return [];
@@ -959,6 +989,8 @@ $('r-learn').addEventListener('click', () => setRound('learn'));
 $('r-say').addEventListener('click', () => setRound('say'));
 $('swap').addEventListener('click', () => { hfKick(); state.swap = !state.swap; $('swap').setAttribute('aria-pressed', String(state.swap)); state.flipped = false; $('card').classList.remove('flipped'); render(); });
 $('reset').addEventListener('click', resetRound);
+$('huBtn').addEventListener('click', () => setHu(!HU.on));
+$('howOk').addEventListener('click', () => { try { localStorage.setItem('ctcards:how14', '1'); } catch(e){} howTo(); fitCard(); });
 PIC_MODES.forEach(m => $('pc-' + m).addEventListener('click', () => { state.pics = m; store.set('review-pics', m); meters(); if (state.cur) render(); }));
 /* v3: review mode – the page sits in Apps Script's frame, so the link's parameters come from google.script.url */
 try {
@@ -1058,13 +1090,19 @@ const HF_FRAMED = !window.__VOICE;
 const VOICE_PAGE = 'https://goodman-english.github.io/goodman-assets/voice/';
 /* v13: fixed phrases as recorded clips (same Google British voice), on goodman-assets next to the voice page. Key = the exact text said. */
 const CLIP_BASE = VOICE_PAGE + 'audio/';
+const HF_INTRO = {
+  learn: 'Round one: listen, and repeat each expression and its example sentence. In round two, the cards are flipped. You hear the meaning, and you say the expression. After each card, tell me: did you know it? Yes, or no.',
+  learnHu: 'Round one: listen, and repeat each expression and its example sentence. In round two, the cards are flipped. You hear the Hungarian, and you say the expression in English. After each card, tell me: did you know it? Yes, or no.',
+  say: 'Round two. The cards are flipped now. You hear the meaning, and you say the expression.',
+  sayHu: 'Round two. The cards are flipped now. You hear the Hungarian, and you say the expression in English.'
+};
 const CLIPS = {
-  'Repeat after me.': 'repeat-after-me.mp3', 'Did you know it?': 'did-you-know-it.mp3',
+  'Did you know it?': 'did-you-know-it.mp3',
   'Good.': 'good.mp3', 'Great.': 'great.mp3', 'Nice.': 'nice.mp3',
   'OK – this one comes back soon.': 'comes-back-soon.mp3', 'Back soon.': 'back-soon.mp3',
   'If not, say: no, I didn’t.': 'if-not-say-no.mp3',
-  'Round one: learn it. Repeat after me. First the expression, then the example sentence. After each card, tell me: did you know it? Yes, or no.': 'intro-learn.mp3',
-  'Round two: say it. Now let’s practise. Now say the words. I read the meaning, and you say the expression.': 'intro-say.mp3',
+  [HF_INTRO.learn]: 'intro-learn-14.mp3', [HF_INTRO.learnHu]: 'intro-learn-hu-14.mp3',
+  [HF_INTRO.say]: 'intro-say-14.mp3', [HF_INTRO.sayHu]: 'intro-say-hu-14.mp3',
   'Well done! You have finished round one. Next: round two, where you say the words.': 'end-learn.mp3',
   'Excellent! You can say all of them.': 'end-say.mp3'
 };
@@ -1090,7 +1128,7 @@ const HF = { on: false, tok: 0, mic: !!HF_SR && !HF_FRAMED, micBlocked: false, r
 /* the deck for the voice page: this page's data (without the big postcard photos), the logo and the course look, packed into the link's #part */
 async function hfVoiceLink(){
   const head = []; let n = document.getElementById('ct-main-css'); while (n && (n = n.previousElementSibling)) if (/^(STYLE|LINK)$/.test(n.tagName)) head.unshift(n.outerHTML);
-  const pack = JSON.stringify({ D: Object.assign({}, D, { postcards: null }), LOGO: LOGO, HEAD: head.join('') });
+  const pack = JSON.stringify({ D: Object.assign({}, D, { postcards: null, huPref: HU.pref }), LOGO: LOGO, HEAD: head.join('') });
   let tag = 'j', bytes = new TextEncoder().encode(pack);
   try { if (window.CompressionStream){ bytes = new Uint8Array(await new Response(new Blob([bytes]).stream().pipeThrough(new CompressionStream('deflate-raw'))).arrayBuffer()); tag = 'z'; } } catch(e){ tag = 'j'; bytes = new TextEncoder().encode(pack); }
   let bin = ''; for (let i = 0; i < bytes.length; i += 32768) bin += String.fromCharCode.apply(null, bytes.subarray(i, i + 32768));
@@ -1109,8 +1147,10 @@ function hfParts(text){   // Google refuses texts over 200 characters: say them 
   if (cur.trim()) out.push(cur.trim());
   return out.flatMap(p => p.length <= 190 ? [p] : p.match(/.{1,190}(\s|$)/g).map(x => x.trim()));
 }
+/* v14: say a list of { t, l } one after the other; stops when the student pauses or taps */
+async function hfSayAll(list){ const tk = HF.tok; for (const x of list){ if (!HF.on || HF.tok !== tk) return; await hfSay(x.t, x.l); } }
 async function hfSay(text, lang){
-  text = fixSay(text); lang = lang || 'en-GB';
+  lang = lang || 'en-GB'; text = lang === 'hu' ? huSay(text) : fixSay(text);
   const parts = CLIPS[text] ? [text] : hfParts(text); let total = 0;
   for (const p of parts){ const my = HF.sayTok = (HF.sayTok || 0) + 1; total += await hfSayOne(p, lang); if (HF.sayTok !== my) break; }
   return total;
@@ -1122,7 +1162,7 @@ function hfSayOne(text, lang){
     const end = () => { if (!fin){ fin = true; clearTimeout(cap); done(t0 ? Date.now() - t0 : 0); } };
     const cap = setTimeout(end, 6000 + text.length * 120);
     const fb = why => { if (fin || fell || HF.sayId !== my) return; fell = true; hfFbLog(why, text); if (!('speechSynthesis' in window)) return end();
-      try { const u = new SpeechSynthesisUtterance(text); u.lang = lang; u.rate = .92; const v = pickVoice(lang); if (v) u.voice = v; u.onstart = () => { t0 = Date.now(); }; u.onend = u.onerror = end; speechSynthesis.speak(u); } catch(e){ end(); } };
+      try { const u = new SpeechSynthesisUtterance(text); u.lang = lang === 'hu' ? 'hu-HU' : lang; u.rate = .92; const v = pickVoice(lang); if (v) u.voice = v; u.onstart = () => { t0 = Date.now(); }; u.onend = u.onerror = end; speechSynthesis.speak(u); } catch(e){ end(); } };
     const play = url => {
       try { const a = HF.au || new Audio(); hfAudio = a;
         a.onplaying = () => { if (HF.sayId === my && !t0) t0 = Date.now(); };
@@ -1170,16 +1210,20 @@ function hfFront(c){
     if (c.type === 'vocab') return { t: c.say + '.', l: 'en-GB' };
     if (c.type === 'bram') return { t: 'In British English: ' + c.british.say + '.', l: 'en-GB' };
   }
-  if (c.type === 'vocab') return reversed() ? { t: c.meaning + '. … Say the expression.', l: 'en-GB' } : { t: c.say + '. … What does it mean?', l: 'en-GB' };
+  if (c.type === 'vocab') return reversed() ? (huOf(c) ? { t: c.hu + '.', l: 'hu' } : { t: c.meaning + '.', l: 'en-GB' }) : { t: c.say + '. … What does it mean?', l: 'en-GB' };
   if (c.type === 'bram') return reversed() ? { t: 'In American English: ' + c.american.say + '. … And in British English?', l: 'en-US' }
                                            : { t: 'In British English: ' + c.british.say + '. … And in American English?', l: 'en-GB' };
   return { t: c.point || '', l: 'en-GB' };
 }
 function hfBack(c){
-  if (c.type === 'vocab') return reversed() ? { t: c.say + '.' + (c.example ? ' … ' + c.example : ''), l: 'en-GB' }
-                                            : { t: c.meaning + '.' + (c.example ? ' … For example: ' + c.example : ''), l: 'en-GB' };
-  if (c.type === 'bram') return reversed() ? { t: 'British English: ' + c.british.say + '.', l: 'en-GB' } : { t: 'American English: ' + c.american.say + '.', l: 'en-US' };
-  return { t: '', l: 'en-GB' };
+  if (c.type === 'vocab'){   // v14: a list of sentences, each with its own voice
+    const ex = c.example ? [{ t: c.example, l: 'en-GB' }] : [];
+    if (reversed()) return [{ t: c.say + '.', l: 'en-GB' }].concat(ex);
+    const hu = huOf(c) ? [{ t: c.hu + '.', l: 'hu' }] : [];
+    return (state.round === 'say' && hu.length ? hu : [{ t: c.meaning + '.', l: 'en-GB' }].concat(hu)).concat(ex);
+  }
+  if (c.type === 'bram') return reversed() ? [{ t: 'British English: ' + c.british.say + '.', l: 'en-GB' }] : [{ t: 'American English: ' + c.american.say + '.', l: 'en-US' }];
+  return [];
 }
 
 /* ---------- the panel ---------- */
@@ -1193,12 +1237,12 @@ function hfPanel(){
   $('hfGo').classList.toggle('alt', HF.on);
   $('hfHelp').hidden = !(HF.mic && !HF.micBlocked);
   $('hfHelp').innerHTML = state.round === 'learn'
-    ? '<b>Round 1 – repeat after me.</b> I say the expression – you say it after me. When the card turns, I read the meaning and the example – you repeat the example. (I don’t listen to the repeating.) Then I ask: did you know it? Say <b>“yes”</b> or <b>“no”</b> (also “I know it” / “again”) · any time: “say it again” · “stop”<br>Tip: if “no” isn’t heard, say <b>“no, I didn’t”</b> or <b>“again”</b>.'
-    : '<b>Round 2 – now say the words.</b> I read the meaning; you say the expression out loud (or “show me”). Then: <b>“yes”</b> or <b>“no”</b> (also “I know it” / “again”) · any time: “say it again” · “stop”<br>Tip: if “no” isn’t heard, say <b>“no, I didn’t”</b> or <b>“again”</b>.';
+    ? '<b>Round 1 – listen and repeat.</b> I say the expression – you say it after me. When the card turns, I read the meaning' + (HAS_HU && HU.on ? ', the Hungarian' : '') + ' and the example – you repeat the example. (I don’t listen to the repeating.) Then I ask: did you know it? Say <b>“yes”</b> or <b>“no”</b> (also “I know it” / “again”) · any time: “say it again” · “stop”<br>Tip: if “no” isn’t heard, say <b>“no, I didn’t”</b> or <b>“again”</b>.'
+    : '<b>Round 2 – now say the words.</b> I read ' + (HAS_HU && HU.on ? 'the Hungarian' : 'the meaning') + '; you say the expression out loud (or “show me”). Then: <b>“yes”</b> or <b>“no”</b> (also “I know it” / “again”) · any time: “say it again” · “stop”<br>Tip: if “no” isn’t heard, say <b>“no, I didn’t”</b> or <b>“again”</b>.';
   $('hfNoMic').hidden = HF_FRAMED || (HF.mic && !HF.micBlocked);
   $('hfVoice').hidden = !HF_FRAMED;
   if (!HF.on && free){ hfMicUi(false); hfHeard(null);
-    hfStatus(HF.started ? 'Paused' : 'Hands-free mode', HF.mic && !HF.micBlocked ? (state.round === 'learn' ? 'Press Start, then put the phone down. Round 1: repeat after me – then tell me yes or no.' : 'Press Start, then put the phone down. Round 2: I read the meaning – you say the expression out loud.') : HF_FRAMED ? 'Press Start: I read each card aloud and you tap. To answer out loud instead, use the voice page.' : 'Press Start. I read each card aloud – you tap Again or I know it.'); }
+    hfStatus(HF.started ? 'Paused' : 'Hands-free mode', HF.mic && !HF.micBlocked ? (state.round === 'learn' ? 'Press Start, then put the phone down. Round 1: listen and repeat – then tell me yes or no.' : 'Press Start, then put the phone down. Round 2: I read ' + (HAS_HU && HU.on ? 'the Hungarian' : 'the meaning') + ' – you say the expression out loud.') : HF_FRAMED ? 'Press Start: I read each card aloud and you tap. To answer out loud instead, use the voice page.' : 'Press Start. I read each card aloud – you tap Again or I know it.'); }
 }
 function hfWake(on){
   try {
@@ -1216,17 +1260,15 @@ function hfPause(msg){ HF.on = false; HF.tok++; HF.sayTok = (HF.sayTok || 0) + 1
 /* the student tapped something while Hands-free was running: follow the new card */
 function hfKick(){ if (!HF.on) return; HF.tok++; HF.sayTok = (HF.sayTok || 0) + 1; hfHush(); try { if (HF.rec) HF.rec.abort(); } catch(e){} const t = HF.tok; setTimeout(() => { if (HF.on && t === HF.tok) hfRun(t); }, 350); }
 
-const HF_INTRO = {   // v12 (Sándor): what the phone says when a round starts
-  learn: 'Round one: learn it. Repeat after me. First the expression, then the example sentence. After each card, tell me: did you know it? Yes, or no.',
-  say:   'Round two: say it. Now let’s practise. Now say the words. I read the meaning, and you say the expression.'
-};
+/* v14 (Sándor): ONE instruction when a round starts; round 1's explains both rounds. Each text has a recorded clip (CLIPS). */
+function hfIntro(r){ const hu = HAS_HU && HU.on; return HF_INTRO[r + (hu ? 'Hu' : '')]; }
 async function hfRun(tok){
   const alive = () => HF.on && tok === HF.tok;
   HF.intro = HF.intro || {};
   if (!HF.intro[state.round] && state.cur && !state.flipped){
     HF.intro[state.round] = true;
-    hfStatus(state.round === 'learn' ? '🔁 Round 1 · Learn it' : '🗣 Round 2 · Say it', state.round === 'learn' ? 'Repeat after me: the expression, then the example.' : 'Now let’s practise – say the words.');
-    await hfSay(HF_INTRO[state.round]); if (!alive()) return;
+    hfStatus(state.round === 'learn' ? '🔁 Round 1 · Learn it' : '🗣 Round 2 · Say it', state.round === 'learn' ? 'Listen, and repeat the expression and its example.' : 'The cards are flipped – you say the expression.');
+    await hfSay(hfIntro(state.round)); if (!alive()) return;
   }
   while (alive()){
     const c = state.cur;
@@ -1236,9 +1278,8 @@ async function hfRun(tok){
     if (!state.flipped){
       const f = hfFront(c);
       let heard = { silence: true }, tries = 0;
-      if (state.round === 'learn'){   // v13: round 1 – "Repeat after me", the expression, then time to say it (no microphone)
-        hfStatus('🔁 Repeat after me', ''); await hfSay('Repeat after me.'); if (!alive()) return;
-        const ms = await hfSay(f.t, f.l); if (!alive()) return;
+      if (state.round === 'learn'){   // the expression, then time to repeat it (no microphone); v14: the instruction comes once, at the start
+        hfStatus('🔊 Listen…', ''); const ms = await hfSay(f.t, f.l); if (!alive()) return;
         hfStatus('🗣 Your turn – say it', ''); await new Promise(r => setTimeout(r, hfRepeatWait(c.type === 'bram' ? ms / 2 : ms, f.t))); if (!alive()) return;
       } else { hfStatus('🔊 Listen…', ''); await hfSay(f.t, f.l); if (!alive()) return; }
       while (alive() && state.round === 'say'){
@@ -1259,6 +1300,7 @@ async function hfRun(tok){
       if (state.round === 'learn'){   // v13: the meaning (read or only shown), then the example to repeat
         if (c.type === 'vocab'){
           if (LEARN_READ_MEANING && c.meaning){ hfStatus('🔊 The meaning', ''); await hfSay(c.meaning + '.'); if (!alive()) return; }
+          if (huOf(c)){ hfStatus('🔊 In Hungarian', ''); await hfSay(c.hu + '.', 'hu'); if (!alive()) return; }
           if (c.example){ hfStatus('🔁 Repeat the example', ''); const ms = await hfSay(c.example); if (!alive()) return;
             hfStatus('🗣 Your turn – say the example', ''); await new Promise(r => setTimeout(r, hfRepeatWait(ms, c.example))); if (!alive()) return; }
         } else if (c.type === 'bram'){
@@ -1267,7 +1309,7 @@ async function hfRun(tok){
         }
       } else {
       const b = hfBack(c);
-      hfStatus(ok ? '✓ That’s it!' : heard.said ? 'Got your answer – here’s the ' + (reversed() ? 'expression' : 'meaning') : '🔊 The answer…', ''); await hfSay(b.t, b.l); if (!alive()) return;
+      hfStatus(ok ? '✓ That’s it!' : heard.said ? 'Got your answer – here’s the ' + (reversed() ? 'expression' : 'meaning') : '🔊 The answer…', ''); await hfSayAll(b); if (!alive()) return;
       }
       if (heard.cmd === 'again'){ await hfDecide(false); if (!alive()) return; continue; }   // "I don't know" before the card turned = again
     }
@@ -1283,7 +1325,7 @@ async function hfRun(tok){
       hfHeard(h.said, false);
       if (h.cmd === 'know' || h.cmd === 'again'){ await hfDecide(h.cmd === 'know'); if (!alive()) return; break; }
       if (h.cmd === 'stop') return hfPause('Tap ▶ Continue when you are ready.');
-      if (h.cmd === 'reread'){ const b = hfBack(c); await hfSay(b.t, b.l); continue; }
+      if (h.cmd === 'reread'){ const b = hfBack(c); await hfSayAll(b); continue; }
       nudged = true;
       if (h.silence && ++asked >= 3) return hfPause('Paused – I didn’t hear anything. Tap ▶ Continue to go on.');
       /* v11 (Sándor): "yes" is recognised reliably, so a miss is most likely a lost "no" – ask straight away for the longer "no, I didn't" */
@@ -1316,7 +1358,7 @@ document.addEventListener('visibilitychange', () => { if (document.hidden && HF.
   const pos = store.get('pos-' + state.round, null);
   if (pos && SECTIONS.some(s => s[0] === pos.section) && (state.round === 'learn' || pos.section === 'all' || pos.section === 'vocab')) state.section = pos.section;
   if (state.mode === 'free' && state.section === 'focus') state.section = 'all';
-  renderChips(); start(true); fitCard();
+  huUi(); renderChips(); start(true); fitCard();
   if (document.fonts && document.fonts.ready) document.fonts.ready.then(fitCard);   // the banner's height changes once the brand font loads
 })();
 </script>
