@@ -723,7 +723,7 @@ function countryPanel(side, c, faceEl){
 function face(side, faceEl){
   faceEl.classList.remove('postcard');
   const c = state.cur, rev = c.type === 'vocab' && reversed(), f = el('div','body');
-  const tag = el('span','tag', side === 'front' ? (c.topic || '') + (c.type === 'vocab' && MAXTIER > 1 ? (c.tier === 1 ? ' · \u2605 key word' : ' · Tier ' + c.tier) : '') : 'Answer');
+  const tag = el('span','tag', side === 'front' ? (c.topic || '') + (c.type === 'vocab' && MAXTIER > 1 ? (c.tier === 1 ? ' · \u2605 key word' : ' · optional') : '') : 'Answer');
   if (c.type === 'vocab' && c.recurring && side === 'front') tag.textContent += ' · keep an eye on this';
   if (c.type === 'vocab'){
     if (side === 'front'){
@@ -835,10 +835,11 @@ function renderDone(n){
   if (state.section === 'focus' || state.section === 'bram'){
     d.append(el('p','', secName(state.section) + ': all ' + n + ' cards done.'), doneBtn('Practise again', resetRound));
   } else if (state.tier < MAXTIER && (state.section === 'all' || state.section === 'vocab')){
-    const nt = state.tier + 1, more = tierCount(nt);
+    let nt = state.tier + 1; while (nt < MAXTIER && !tierCount(nt)) nt++;   /* v13: a short lesson can have Tier 1 and 3 only */
+    const more = tierCount(nt);
     d.append(el('h2','', state.tier === 1 ? 'Well done – you know the key words!' : 'Well done!'),
-      el('p','', 'You know all ' + n + ' cards' + (state.tier === 1 ? ' of the most important words of this lesson.' : ' so far.')),
-      doneBtn('Next: ' + more + ' more word' + (more === 1 ? '' : 's') + ' (Tier ' + nt + ') \u2192', () => { state.tier = nt; store.set('tier', nt); renderChips(); start(); }),
+      el('p','', 'You know all ' + n + ' cards' + (state.tier === 1 ? ' of the most important words of this lesson. The rest is optional.' : ' so far.')),
+      doneBtn('Next: ' + more + ' optional word' + (more === 1 ? '' : 's') + ' \u2192', () => { state.tier = nt; store.set('tier', nt); renderChips(); start(); }),
       el('p','why', state.round === 'learn' ? 'Or move on to Say it with the words you know now:' : 'Or practise these again later.'));
     if (state.round === 'learn') d.append(doneBtn('Say it \u21c4', () => setRound('say'), true));
   } else if (state.round === 'learn'){
